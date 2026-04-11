@@ -28,6 +28,16 @@ import "android.content.ClipboardManager"
 import "android.view.accessibility.AccessibilityNodeInfo"
 import "android.view.WindowManager"
 import "android.util.DisplayMetrics"
+import "android.graphics.Bitmap"
+import "android.graphics.PixelFormat"
+import "android.view.Gravity"
+import "android.provider.MediaStore"
+import "android.content.ContentValues"
+import "java.io.OutputStream"
+import "android.os.Environment"
+import "java.io.File"
+import "java.io.FileOutputStream"
+import "android.graphics.Rect"
 
 -- ===================================================================
 -- القسم الأول: المحرك الآلي ودوال الإعدادات (لا تغيير)
@@ -120,10 +130,209 @@ function pickFromCallLog(t)if not checkPermissions({"android.permission.READ_CAL
 function promptForInputs(c,o)local l={LinearLayout,orientation="vertical",padding="16dp",backgroundColor=theme.bgColor,gravity="right"}for _,i in ipairs(c.inputs)do l[#l+1]={TextView,text=i.label,textSize="16sp",layout_marginTop="8dp",textColor=theme.textColor,gravity="right"}l[#l+1]={EditText,id=i.id,hint=i.hint,inputType=i.inputType or"text",textColor=theme.textColor,hintTextColor=theme.hintColor,layout_width="match_parent",gravity="right"}if i.inputType=="phone"then l[#l+1]={LinearLayout,orientation="horizontal",layout_width="match_parent",gravity="center",{Button,id="pasteBtn_"..i.id,text="لصق"},{Button,id="contactBtn_"..i.id,text="جهات الاتصال"},{Button,id="callLogBtn_"..i.id,text="السجل"}}end end;local d=LuaDialog(this)d.setTitle(c.title)d.setView(loadlayout(l))for _,i in ipairs(c.inputs)do local e=_G[i.id]if i.maxLength and e then e.setFilters({InputFilter.LengthFilter(i.maxLength)})end;if i.inputType=="phone"then _G["pasteBtn_"..i.id].onClick=function()pasteFromClipboard(e)end;_G["contactBtn_"..i.id].onClick=function()pickContact(e)end;_G["callLogBtn_"..i.id].onClick=function()pickFromCallLog(e)end end end;d.setButton("التالي",function()local r={}for _,i in ipairs(c.inputs)do local v=_G[i.id].Text;if #v==0 then service.showToast("خطأ: يرجى ملء حقل "..i.label)return end;r[i.id]=v end;d.dismiss()o(r)end)d.setButton2("إلغاء",nil)d.show()end
 
 -- ===================================================================
--- القسم الرابع: مسارات عمل الخدمات والقوائم والمشغّل (لا تغيير)
+-- القسم الرابع: التقاط الشاشة ومشاركة الإيصال (الميزة الجديدة)
+-- ===================================================================
+local floatBtnView = nil
+
+function hideReceiptFloatButton()
+    if floatBtnView then
+        local wm = service.getSystemService(Context.WINDOW_SERVICE)
+        pcall(function() wm.removeView(floatBtnView) end)
+        floatBtnView = nil
+    end
+end
+
+-- دالة لجمع إحداثيات كل العناصر المهمة في رسالة النظام (النص والأزرار)
+function findDialogContentBounds(s, boundsRect)
+    if not s then return end
+
+    local text = s.getText()
+    local className = tostring(s.getClassName())
+
+    if text then
+        local str = tostring(text)
+        -- إذا كان العنصر يحتوي على كلام الرسالة أو أحد أزرار النظام
+        if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or str == "إلغاء" or str == "إرسال" or str == "موافق" or #str > 15 then
+            local nodeRect = Rect()
+            s.getBoundsInScreen(nodeRect)
+            -- تحديث الإطار ليشمل هذا العنصر
+            if boundsRect.left == 0 and boundsRect.top == 0 and boundsRect.right == 0 and boundsRect.bottom == 0 then
+                boundsRect.set(nodeRect)
+            else
+                boundsRect.union(nodeRect)
+            end
+        end
+    end
+
+    for i=0, s.getChildCount()-1 do
+        local c = s.getChild(i)
+        if c ~= nil then
+            findDialogContentBounds(c, boundsRect)
+        end
+    end
+end
+
+function captureAndShareReceipt()
+    local rootNode = service.getRootInActiveWindow()
+    local targetRect = Rect() -- سيمثل المربع الذي يحيط بالنص والأزرار فقط
+
+    if rootNode then
+        findDialogContentBounds(rootNode, targetRect)
+        rootNode.recycle()
+    end
+
+    local options = {
+        onScreenCaptureDone = function(bmp)
+            if bmp then
+                local success, err = pcall(function()
+                    local width = bmp.getWidth()
+                    local height = bmp.getHeight()
+                    local croppedBmp = nil
+
+                    if targetRect and targetRect.width() > 0 and targetRect.height() > 0 then
+                        -- الإطار الآن يحتوي على النص وأزرار (إلغاء/إرسال) بالضبط.
+                        -- نضيف هامش (Padding) 40 بيكسل من كل الجهات لتغطية الحواف البيضاء/السوداء للنافذة
+                        local padding = 40
+                        local x = math.max(0, targetRect.left - padding)
+                        local y = math.max(0, targetRect.top - padding)
+                        local w = math.min(width - x, targetRect.width() + (padding * 2))
+                        local h = math.min(height - y, targetRect.height() + (padding * 2))
+                        croppedBmp = Bitmap.createBitmap(bmp, x, y, w, h)
+                    else
+                        -- بديل احتياطي جداً: قص المنتصف بنسبة 60% لإخفاء الأطراف
+                        local xOffset = math.floor(width * 0.1)
+                        local yOffset = math.floor(height * 0.2)
+                        local newWidth = width - (xOffset * 2)
+                        local newHeight = height - (yOffset * 2)
+                        croppedBmp = Bitmap.createBitmap(bmp, xOffset, yOffset, newWidth, newHeight)
+                    end
+
+                    -- حفظ الصورة في المعرض (MediaStore) لتكون قابلة للمشاركة
+                    local contentValues = ContentValues()
+                    contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, "vodafone_receipt_" .. os.time() .. ".png")
+                    contentValues.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    pcall(function() contentValues.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES) end)
+
+                    local resolver = service.getContentResolver()
+                    local uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                    if uri then
+                        local out = resolver.openOutputStream(uri)
+                        croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        out.flush()
+                        out.close()
+
+                        -- إنشاء نية المشاركة (Intent)
+                        local shareIntent = Intent(Intent.ACTION_SEND)
+                        shareIntent.setType("image/png")
+                        shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
+                        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                        local chooser = Intent.createChooser(shareIntent, "مشاركة الإيصال عبر...")
+                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        service.startActivity(chooser)
+                    else
+                        service.showToast("حدث خطأ أثناء حفظ الإيصال للمشاركة.")
+                    end
+
+                    pcall(bmp.recycle, bmp)
+                    pcall(croppedBmp.recycle, croppedBmp)
+                end)
+
+                if not success then
+                    service.showToast("فشل معالجة لقطة الشاشة: " .. tostring(err))
+                end
+            else
+                service.showToast("تعذر التقاط الشاشة.")
+            end
+
+            -- إخفاء الزر بعد الالتقاط
+            hideReceiptFloatButton()
+        end
+    }
+    pcall(function() service.getScreenShot(options) end)
+end
+
+function showReceiptFloatButton()
+    hideReceiptFloatButton() -- إخفاء أي زر سابق
+
+    local wm = service.getSystemService(Context.WINDOW_SERVICE)
+
+    local layout = {
+        LinearLayout,
+        orientation="vertical",
+        gravity="center",
+        backgroundColor=0xCC000000, -- أسود نصف شفاف
+        padding="10dp",
+        {
+            Button,
+            text="التقاط ومشاركة الإيصال",
+            textColor=0xFFFFFFFF,
+            backgroundColor=0xFFE60000, -- أحمر فودافون
+            padding="12dp",
+            textSize="16sp",
+            contentDescription="زر التقاط الشاشة ومشاركة الإيصال للعملية الحالية",
+            id="share_btn"
+        },
+        {
+            Button,
+            text="إغلاق",
+            textColor=0xFFFFFFFF,
+            backgroundColor=0xFF333333,
+            padding="8dp",
+            textSize="14sp",
+            layout_marginTop="5dp",
+            contentDescription="إغلاق زر مشاركة الإيصال",
+            id="close_btn"
+        }
+    }
+
+    floatBtnView = loadlayout(layout)
+
+    share_btn.onClick = function()
+        service.showToast("جاري التقاط الشاشة...")
+        captureAndShareReceipt()
+    end
+
+    close_btn.onClick = function()
+        hideReceiptFloatButton()
+    end
+
+    local params = WindowManager.LayoutParams()
+    params.width = WindowManager.LayoutParams.WRAP_CONTENT
+    params.height = WindowManager.LayoutParams.WRAP_CONTENT
+    params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY -- متوافق مع خدمات الوصول
+    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    params.format = PixelFormat.TRANSLUCENT
+    params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+    params.y = 150 -- رفعه عن أسفل الشاشة قليلاً
+
+    pcall(function() wm.addView(floatBtnView, params) end)
+end
+
+-- ===================================================================
+-- القسم الخامس: مسارات عمل الخدمات والقوائم والمشغّل (لا تغيير)
 -- ===================================================================
 function executeUSSD(u)if not checkPermissions({"android.permission.CALL_PHONE"})then return end;local e=u:gsub("#","%%23")local i=Uri.parse("tel:"..e)local t=Intent(Intent.ACTION_CALL,i)t.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)pcall(function()service.startActivity(t)end)end
-function executeUssdWithPinAutoFill(u)local s=loadPin()if #s==0 then service.showToast("خطأ: يرجى الذهاب إلى الإعدادات وحفظ الرقم السري أولاً.")return end;local c=loadAutoClick()executeUSSD(u)n=Runnable{run=function()o=o+1;if injectAndSendCommand(s,c)then stopCheckLoop()elseif o>=45 then service.showToast("انتهى الوقت ولم يتم العثور على شاشة إدخال الرقم السري.")stopCheckLoop()else h.postDelayed(n,1000)end end}h.postDelayed(n,1500)end
+function executeUssdWithPinAutoFill(u)
+    local s=loadPin()
+    if #s==0 then service.showToast("خطأ: يرجى الذهاب إلى الإعدادات وحفظ الرقم السري أولاً.")return end
+    local c=loadAutoClick()
+    executeUSSD(u)
+    -- إظهار زر مشاركة الإيصال ليكون جاهزاً عندما تظهر رسالة النجاح
+    showReceiptFloatButton()
+    n=Runnable{run=function()
+        o=o+1
+        if injectAndSendCommand(s,c) then
+            stopCheckLoop()
+        elseif o>=45 then
+            service.showToast("انتهى الوقت ولم يتم العثور على شاشة إدخال الرقم السري.")
+            stopCheckLoop()
+        else
+            h.postDelayed(n,1000)
+        end
+    end}
+    h.postDelayed(n,1500)
+end
 function startTransferFlow()promptForInputs({title="تحويل أموال",inputs={{id="phone",label="رقم هاتف المستلم:",hint="11 رقمًا",inputType="phone"},{id="amount",label="المبلغ:",hint="مثال: 50",inputType="number"}}},function(r)executeUssdWithPinAutoFill(string.format("*9*7*%s*%s#",r.phone,r.amount))end)end
 function startSelfRechargeFlow()promptForInputs({title="شحن رصيد لنفسي",inputs={{id="amount",label="المبلغ:",hint="مثال: 10",inputType="number"}}},function(r)executeUSSD(string.format("*9*0*%s#",r.amount))end)end
 function startRechargeFlow()promptForInputs({title="شحن رصيد لرقم آخر",inputs={{id="phone",label="رقم الهاتف:",hint="11 رقمًا",inputType="phone"},{id="amount",label="المبلغ:",hint="مثال: 10",inputType="number"}}},function(r)executeUssdWithPinAutoFill(string.format("*9*3*%s*%s#",r.phone,r.amount))end)end
