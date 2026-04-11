@@ -142,39 +142,42 @@ function hideReceiptFloatButton()
     end
 end
 
-function findUssdMessageNode(s)
-    if not s then return nil end
+-- دالة لجمع إحداثيات كل العناصر المهمة في رسالة النظام (النص والأزرار)
+function findDialogContentBounds(s, boundsRect)
+    if not s then return end
+
     local text = s.getText()
     local className = tostring(s.getClassName())
 
-    -- البحث عن عنصر نصي يحتوي على كلمات مفتاحية للنجاح أو رسالة USSD طويلة
-    if text and (className == "android.widget.TextView" or className == "android.widget.ScrollView") then
+    if text then
         local str = tostring(text)
-        if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or #str > 15 then
-            return s
+        -- إذا كان العنصر يحتوي على كلام الرسالة أو أحد أزرار النظام
+        if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or str == "إلغاء" or str == "إرسال" or str == "موافق" or #str > 15 then
+            local nodeRect = Rect()
+            s.getBoundsInScreen(nodeRect)
+            -- تحديث الإطار ليشمل هذا العنصر
+            if boundsRect.left == 0 and boundsRect.top == 0 and boundsRect.right == 0 and boundsRect.bottom == 0 then
+                boundsRect.set(nodeRect)
+            else
+                boundsRect.union(nodeRect)
+            end
         end
     end
 
     for i=0, s.getChildCount()-1 do
         local c = s.getChild(i)
         if c ~= nil then
-            local f = findUssdMessageNode(c)
-            if f then return f end
+            findDialogContentBounds(c, boundsRect)
         end
     end
-    return nil
 end
 
 function captureAndShareReceipt()
     local rootNode = service.getRootInActiveWindow()
-    local targetNode = nil
-    local targetRect = Rect()
+    local targetRect = Rect() -- سيمثل المربع الذي يحيط بالنص والأزرار فقط
 
     if rootNode then
-        targetNode = findUssdMessageNode(rootNode)
-        if targetNode then
-            targetNode.getBoundsInScreen(targetRect)
-        end
+        findDialogContentBounds(rootNode, targetRect)
         rootNode.recycle()
     end
 
@@ -187,15 +190,16 @@ function captureAndShareReceipt()
                     local croppedBmp = nil
 
                     if targetRect and targetRect.width() > 0 and targetRect.height() > 0 then
-                        -- إذا وجدنا رسالة النظام، نقوم بقصها بناءً على إحداثياتها بالضبط
-                        -- نضيف هامش بسيط لضمان ظهور الرسالة بالكامل
-                        local x = math.max(0, targetRect.left - 20)
-                        local y = math.max(0, targetRect.top - 20)
-                        local w = math.min(width - x, targetRect.width() + 40)
-                        local h = math.min(height - y, targetRect.height() + 40)
+                        -- الإطار الآن يحتوي على النص وأزرار (إلغاء/إرسال) بالضبط.
+                        -- نضيف هامش (Padding) 40 بيكسل من كل الجهات لتغطية الحواف البيضاء/السوداء للنافذة
+                        local padding = 40
+                        local x = math.max(0, targetRect.left - padding)
+                        local y = math.max(0, targetRect.top - padding)
+                        local w = math.min(width - x, targetRect.width() + (padding * 2))
+                        local h = math.min(height - y, targetRect.height() + (padding * 2))
                         croppedBmp = Bitmap.createBitmap(bmp, x, y, w, h)
                     else
-                        -- بديل احتياطي: قص المنتصف بنسبة 60% لإخفاء الأطراف
+                        -- بديل احتياطي جداً: قص المنتصف بنسبة 60% لإخفاء الأطراف
                         local xOffset = math.floor(width * 0.1)
                         local yOffset = math.floor(height * 0.2)
                         local newWidth = width - (xOffset * 2)
