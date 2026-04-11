@@ -38,6 +38,14 @@ import "android.os.Environment"
 import "java.io.File"
 import "java.io.FileOutputStream"
 import "android.graphics.Rect"
+import "android.graphics.Canvas"
+import "android.graphics.Paint"
+import "android.graphics.Color"
+import "android.text.StaticLayout"
+import "android.text.TextPaint"
+import "android.text.Layout"
+import "java.text.SimpleDateFormat"
+import "java.util.Date"
 
 -- ===================================================================
 -- القسم الأول: المحرك الآلي ودوال الإعدادات (لا تغيير)
@@ -143,23 +151,21 @@ function hideReceiptFloatButton()
 end
 
 -- دالة لجمع إحداثيات كل العناصر المهمة في رسالة النظام (النص والأزرار)
-function findDialogContentBounds(s, boundsRect)
-    if not s then return end
+-- دالة لاستخراج النص الفعلي من النافذة المنبثقة
+function extractUssdText(s)
+    if not s then return "" end
 
     local text = s.getText()
     local className = tostring(s.getClassName())
+    local result = ""
 
     if text then
         local str = tostring(text)
-        -- إذا كان العنصر يحتوي على كلام الرسالة أو أحد أزرار النظام
-        if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or str == "إلغاء" or str == "إرسال" or str == "موافق" or #str > 15 then
-            local nodeRect = Rect()
-            s.getBoundsInScreen(nodeRect)
-            -- تحديث الإطار ليشمل هذا العنصر
-            if boundsRect.left == 0 and boundsRect.top == 0 and boundsRect.right == 0 and boundsRect.bottom == 0 then
-                boundsRect.set(nodeRect)
-            else
-                boundsRect.union(nodeRect)
+        -- تجاهل نصوص الأزرار، والتقاط الرسالة الفعلية
+        if str ~= "إلغاء" and str ~= "إرسال" and str ~= "موافق" and str ~= "Cancel" and str ~= "OK" then
+            -- نأخذ فقط النصوص الطويلة التي تمثل تفاصيل العملية
+            if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or string.find(str, "جنيه") or #str > 15 then
+                result = str .. "\n"
             end
         end
     end
@@ -167,89 +173,130 @@ function findDialogContentBounds(s, boundsRect)
     for i=0, s.getChildCount()-1 do
         local c = s.getChild(i)
         if c ~= nil then
-            findDialogContentBounds(c, boundsRect)
+            local childText = extractUssdText(c)
+            if childText ~= "" then
+                result = result .. childText
+            end
         end
     end
+
+    return result
 end
 
 function captureAndShareReceipt()
     local rootNode = service.getRootInActiveWindow()
-    local targetRect = Rect() -- سيمثل المربع الذي يحيط بالنص والأزرار فقط
+    local ussdMessage = ""
 
     if rootNode then
-        findDialogContentBounds(rootNode, targetRect)
+        ussdMessage = extractUssdText(rootNode)
         rootNode.recycle()
     end
 
-    local options = {
-        onScreenCaptureDone = function(bmp)
-            if bmp then
-                local success, err = pcall(function()
-                    local width = bmp.getWidth()
-                    local height = bmp.getHeight()
-                    local croppedBmp = nil
+    if ussdMessage == "" then
+        service.showToast("تعذر العثور على رسالة العملية لنسخها.")
+        hideReceiptFloatButton()
+        return
+    end
 
-                    if targetRect and targetRect.width() > 0 and targetRect.height() > 0 then
-                        -- الإطار الآن يحتوي على النص وأزرار (إلغاء/إرسال) بالضبط.
-                        -- نضيف هامش (Padding) 40 بيكسل من كل الجهات لتغطية الحواف البيضاء/السوداء للنافذة
-                        local padding = 40
-                        local x = math.max(0, targetRect.left - padding)
-                        local y = math.max(0, targetRect.top - padding)
-                        local w = math.min(width - x, targetRect.width() + (padding * 2))
-                        local h = math.min(height - y, targetRect.height() + (padding * 2))
-                        croppedBmp = Bitmap.createBitmap(bmp, x, y, w, h)
-                    else
-                        -- بديل احتياطي جداً: قص المنتصف بنسبة 60% لإخفاء الأطراف
-                        local xOffset = math.floor(width * 0.1)
-                        local yOffset = math.floor(height * 0.2)
-                        local newWidth = width - (xOffset * 2)
-                        local newHeight = height - (yOffset * 2)
-                        croppedBmp = Bitmap.createBitmap(bmp, xOffset, yOffset, newWidth, newHeight)
-                    end
+    -- إزالة المسافات الفارغة الزائدة
+    ussdMessage = ussdMessage:match("^%s*(.-)%s*$")
 
-                    -- حفظ الصورة في المعرض (MediaStore) لتكون قابلة للمشاركة
-                    local contentValues = ContentValues()
-                    contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, "vodafone_receipt_" .. os.time() .. ".png")
-                    contentValues.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    pcall(function() contentValues.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES) end)
+    local success, err = pcall(function()
+        -- 1. تجهيز أبعاد الصورة وخصائص الرسم
+        local width = 800
+        local minHeight = 1000
+        local padding = 60
 
-                    local resolver = service.getContentResolver()
-                    local uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    if uri then
-                        local out = resolver.openOutputStream(uri)
-                        croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                        out.flush()
-                        out.close()
+        -- إعداد الخط للنص الرئيسي
+        local textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        textPaint.setColor(0xFF000000) -- أسود
+        textPaint.setTextSize(40)
+        -- جعل اتجاه النص لليمين (عربي)
+        textPaint.setTextAlign(Paint.Align.RIGHT)
 
-                        -- إنشاء نية المشاركة (Intent)
-                        local shareIntent = Intent(Intent.ACTION_SEND)
-                        shareIntent.setType("image/png")
-                        shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
-                        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        -- إعداد تخطيط النص الملتف (StaticLayout)
+        -- بما أن المحاذاة يمين، سنبدأ الرسم من اليمين (width - padding) وسيكون عرض النص width - padding*2
+        local textWidth = width - (padding * 2)
+        local staticLayout = StaticLayout(ussdMessage, textPaint, textWidth, Layout.Alignment.ALIGN_NORMAL, 1.5, 0.0, false)
 
-                        local chooser = Intent.createChooser(shareIntent, "مشاركة الإيصال عبر...")
-                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        service.startActivity(chooser)
-                    else
-                        service.showToast("حدث خطأ أثناء حفظ الإيصال للمشاركة.")
-                    end
+        -- حساب الارتفاع النهائي للصورة
+        local textHeight = staticLayout.getHeight()
+        local height = math.max(minHeight, textHeight + 400)
 
-                    pcall(bmp.recycle, bmp)
-                    pcall(croppedBmp.recycle, croppedBmp)
-                end)
+        -- 2. إنشاء الصورة والخلفية
+        local bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        local canvas = Canvas(bmp)
+        canvas.drawColor(0xFFFFFFFF) -- خلفية بيضاء للإيصال
 
-                if not success then
-                    service.showToast("فشل معالجة لقطة الشاشة: " .. tostring(err))
-                end
-            else
-                service.showToast("تعذر التقاط الشاشة.")
-            end
+        -- 3. رسم رأس الإيصال (Header الأحمر)
+        local headerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        headerPaint.setColor(0xFFE60000) -- أحمر فودافون
+        canvas.drawRect(0, 0, width, 150, headerPaint)
 
-            -- إخفاء الزر بعد الالتقاط
-            hideReceiptFloatButton()
+        local titlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        titlePaint.setColor(0xFFFFFFFF) -- أبيض
+        titlePaint.setTextSize(55)
+        titlePaint.setTextAlign(Paint.Align.CENTER)
+        canvas.drawText("إيصال فودافون كاش", width / 2, 100, titlePaint)
+
+        -- 4. رسم النص (الرسالة)
+        canvas.save()
+        -- ننتقل بالرسم لليمين لكي تتم المحاذاة بشكل صحيح للنص العربي
+        canvas.translate(width - padding, 220)
+        staticLayout.draw(canvas)
+        canvas.restore()
+
+        -- 5. رسم التاريخ والوقت في أسفل الإيصال
+        local datePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        datePaint.setColor(0xFF888888) -- رمادي
+        datePaint.setTextSize(30)
+        datePaint.setTextAlign(Paint.Align.CENTER)
+
+        local sdf = SimpleDateFormat("yyyy/MM/dd - hh:mm a")
+        local currentDate = sdf.format(Date())
+        canvas.drawText("تاريخ العملية: " .. currentDate, width / 2, height - 80, datePaint)
+
+        -- خط فاصل أسفل الإيصال
+        local linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        linePaint.setColor(0xFFE0E0E0)
+        linePaint.setStrokeWidth(3)
+        canvas.drawLine(padding, height - 150, width - padding, height - 150, linePaint)
+
+        -- 6. حفظ الصورة ومشاركتها
+        local contentValues = ContentValues()
+        contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, "vodafone_receipt_" .. os.time() .. ".png")
+        contentValues.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        pcall(function() contentValues.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES) end)
+
+        local resolver = service.getContentResolver()
+        local uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+        if uri then
+            local out = resolver.openOutputStream(uri)
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.flush()
+            out.close()
+
+            local shareIntent = Intent(Intent.ACTION_SEND)
+            shareIntent.setType("image/png")
+            shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
+            shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+            local chooser = Intent.createChooser(shareIntent, "مشاركة الإيصال عبر...")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            service.startActivity(chooser)
+        else
+            service.showToast("حدث خطأ أثناء حفظ الإيصال للمشاركة.")
         end
-    }
-    pcall(function() service.getScreenShot(options) end)
+
+        pcall(bmp.recycle, bmp)
+    end)
+
+    if not success then
+        service.showToast("فشل إنشاء الإيصال: " .. tostring(err))
+    end
+
+    -- إخفاء الزر بعد الالتقاط
+    hideReceiptFloatButton()
 end
 
 function showReceiptFloatButton()
