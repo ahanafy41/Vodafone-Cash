@@ -37,6 +37,7 @@ import "java.io.OutputStream"
 import "android.os.Environment"
 import "java.io.File"
 import "java.io.FileOutputStream"
+import "android.graphics.Rect"
 
 -- ===================================================================
 -- القسم الأول: المحرك الآلي ودوال الإعدادات (لا تغيير)
@@ -141,20 +142,66 @@ function hideReceiptFloatButton()
     end
 end
 
+function findUssdMessageNode(s)
+    if not s then return nil end
+    local text = s.getText()
+    local className = tostring(s.getClassName())
+
+    -- البحث عن عنصر نصي يحتوي على كلمات مفتاحية للنجاح أو رسالة USSD طويلة
+    if text and (className == "android.widget.TextView" or className == "android.widget.ScrollView") then
+        local str = tostring(text)
+        if string.find(str, "تم") or string.find(str, "رصيد") or string.find(str, "تحويل") or #str > 15 then
+            return s
+        end
+    end
+
+    for i=0, s.getChildCount()-1 do
+        local c = s.getChild(i)
+        if c ~= nil then
+            local f = findUssdMessageNode(c)
+            if f then return f end
+        end
+    end
+    return nil
+end
+
 function captureAndShareReceipt()
+    local rootNode = service.getRootInActiveWindow()
+    local targetNode = nil
+    local targetRect = Rect()
+
+    if rootNode then
+        targetNode = findUssdMessageNode(rootNode)
+        if targetNode then
+            targetNode.getBoundsInScreen(targetRect)
+        end
+        rootNode.recycle()
+    end
+
     local options = {
         onScreenCaptureDone = function(bmp)
             if bmp then
                 local success, err = pcall(function()
                     local width = bmp.getWidth()
                     local height = bmp.getHeight()
+                    local croppedBmp = nil
 
-                    -- قص شريط الإشعارات من الأعلى وأزرار التنقل من الأسفل
-                    -- تقريباً 10% من أعلى و 10% من أسفل
-                    local yOffset = math.floor(height * 0.1)
-                    local newHeight = height - (yOffset * 2)
-
-                    local croppedBmp = Bitmap.createBitmap(bmp, 0, yOffset, width, newHeight)
+                    if targetRect and targetRect.width() > 0 and targetRect.height() > 0 then
+                        -- إذا وجدنا رسالة النظام، نقوم بقصها بناءً على إحداثياتها بالضبط
+                        -- نضيف هامش بسيط لضمان ظهور الرسالة بالكامل
+                        local x = math.max(0, targetRect.left - 20)
+                        local y = math.max(0, targetRect.top - 20)
+                        local w = math.min(width - x, targetRect.width() + 40)
+                        local h = math.min(height - y, targetRect.height() + 40)
+                        croppedBmp = Bitmap.createBitmap(bmp, x, y, w, h)
+                    else
+                        -- بديل احتياطي: قص المنتصف بنسبة 60% لإخفاء الأطراف
+                        local xOffset = math.floor(width * 0.1)
+                        local yOffset = math.floor(height * 0.2)
+                        local newWidth = width - (xOffset * 2)
+                        local newHeight = height - (yOffset * 2)
+                        croppedBmp = Bitmap.createBitmap(bmp, xOffset, yOffset, newWidth, newHeight)
+                    end
 
                     -- حفظ الصورة في المعرض (MediaStore) لتكون قابلة للمشاركة
                     local contentValues = ContentValues()
