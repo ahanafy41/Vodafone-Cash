@@ -77,33 +77,29 @@ _G.takeAndShareScreenshot = function()
                 -- قص الشريط العلوي
                 local croppedBmp = Bitmap.createBitmap(bmp, 0, statusBarHeight, width, height - statusBarHeight)
 
-                -- إنشاء مسار آمن للصورة في الـ MediaStore لتتم مشاركتها في كل إصدارات أندرويد
-                local contentValues = ContentValues()
-                contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, "screenshot_" .. os.time() .. ".png")
-                contentValues.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                -- استخدام المحتوى المناسب للصور
-                local resolver = service.getContentResolver()
-                local imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                -- حفظ الصورة في مسار محدد في الذاكرة الخارجية
+                local file = File("/sdcard/", "screenshot_shared_vc.jpg")
+                local fos = FileOutputStream(file)
+                croppedBmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                fos.flush()
+                fos.close()
 
-                if imageUri then
-                    -- حفظ الصورة كـ OutputStream
-                    local fos = resolver.openOutputStream(imageUri)
-                    croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                    fos.flush()
-                    fos.close()
-
-                    -- إنشاء نافذة المشاركة (Share Intent)
-                    local shareIntent = Intent(Intent.ACTION_SEND)
-                    shareIntent.setType("image/png")
-                    shareIntent.putExtra(Intent.EXTRA_STREAM, imageUri)
-                    shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-                    local chooserIntent = Intent.createChooser(shareIntent, "مشاركة لقطة الشاشة عبر:")
-                    chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    service.startActivity(chooserIntent)
-                else
-                    service.showToast("خطأ: لم يتمكن من إنشاء مسار آمن للصورة في الـ MediaStore.")
+                -- استخدام دالة getUriForFile المدمجة في البيئة للحصول على مسار آمن
+                local safeUri = service.getUriForFile(file)
+                if not safeUri then
+                    -- بديل في حال استدعاء الدالة من بيئة this
+                    safeUri = _G.this.getUriForFile(file)
                 end
+
+                -- إنشاء نافذة المشاركة (Share Intent)
+                local shareIntent = Intent(Intent.ACTION_SEND)
+                shareIntent.setType("image/*")
+                shareIntent.putExtra(Intent.EXTRA_STREAM, safeUri)
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                local chooserIntent = Intent.createChooser(shareIntent, "مشاركة لقطة الشاشة عبر:")
+                chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                service.startActivity(chooserIntent)
 
                 -- تحرير الذاكرة
                 pcall(croppedBmp.recycle, croppedBmp)
