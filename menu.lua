@@ -84,6 +84,7 @@ function showMainMenu()
         "تحويل أموال",
         "شحن رصيد لرقم آخر",
         "تجديد الباقة",
+        "خدمة تأكيد الدفع",
         "الإعدادات"
     }
 
@@ -147,6 +148,8 @@ function showMainMenu()
                 startRechargeFlow()
             elseif serviceName == "تجديد الباقة" then
                 startRenewBundleFlow()
+            elseif serviceName == "خدمة تأكيد الدفع" then
+                executeUssdWithPinAutoFill("*9*55#")
             elseif serviceName == "الإعدادات" then
                 showSettingsMenu()
             end
