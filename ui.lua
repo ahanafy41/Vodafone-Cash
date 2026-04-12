@@ -325,7 +325,7 @@ _G.showPinFloatingButton = function()
                     local arguments = Bundle()
                     arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin)
                     targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-                    service.showToast("تم إدخال الرقم السري.")
+                    -- تم إزالة رسالة التوست المزعجة
                 else
                     service.showToast("لم يتم العثور على حقل نصي لإدخال الرقم السري.")
                 end
@@ -340,7 +340,7 @@ _G.showPinFloatingButton = function()
     pinFloatingView.setOnLongClickListener(View.OnLongClickListener{
         onLongClick = function(v)
             hidePinFloatingButton()
-            service.showToast("تم إخفاء زر الرقم السري.")
+            -- تم إزالة رسالة التوست المزعجة
             return true
         end
     })
@@ -371,5 +371,75 @@ _G.hidePinFloatingButton = function()
         end)
         pinFloatingWindow = nil
         pinFloatingView = nil
+    end
+end
+
+-- دالة لإنشاء الزر العائم لالتقاط ومشاركة الشاشة
+screenshotFloatingWindow = nil
+screenshotFloatingView = nil
+
+_G.showScreenshotFloatingButton = function()
+    if screenshotFloatingWindow then
+        return -- الزر موجود بالفعل
+    end
+
+    local wm = service.getSystemService(Context.WINDOW_SERVICE)
+
+    local layout = {
+        Button,
+        text="📸 لقطة",
+        textSize="14sp",
+        textColor=theme.textColor,
+        backgroundColor=theme.buttonColor,
+        padding="8dp",
+        layout_width="wrap_content",
+        layout_height="wrap_content",
+        onClick=function(v)
+            -- تم إزالة رسالة التوست المزعجة
+            if _G.takeAndShareScreenshot then
+                _G.takeAndShareScreenshot()
+            else
+                service.showToast("خطأ: دالة التقاط الشاشة غير موجودة.")
+            end
+        end
+    }
+
+    screenshotFloatingView = loadlayout(layout)
+
+    -- تعريف الضغطة المطولة بعد التحميل لإخفاء الزر
+    screenshotFloatingView.setOnLongClickListener(View.OnLongClickListener{
+        onLongClick = function(v)
+            hideScreenshotFloatingButton()
+            -- تم إزالة رسالة التوست المزعجة
+            return true
+        end
+    })
+
+    local params = WindowManager.LayoutParams()
+    params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+    params.format = 1 -- PixelFormat.RGBA_8888
+    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    params.width = WindowManager.LayoutParams.WRAP_CONTENT
+    params.height = WindowManager.LayoutParams.WRAP_CONTENT
+
+    -- وضع الزر في أعلى يمين الشاشة (تحت زر الرقم السري)
+    params.gravity = 53 -- 53 is Gravity.TOP | Gravity.RIGHT
+    params.x = 0
+    params.y = 300 -- إزاحة أكبر من الأعلى ليكون أسفل زر الرقم السري
+
+    pcall(function()
+        wm.addView(screenshotFloatingView, params)
+        screenshotFloatingWindow = true
+    end)
+end
+
+_G.hideScreenshotFloatingButton = function()
+    if screenshotFloatingWindow and screenshotFloatingView then
+        local wm = service.getSystemService(Context.WINDOW_SERVICE)
+        pcall(function()
+            wm.removeView(screenshotFloatingView)
+        end)
+        screenshotFloatingWindow = nil
+        screenshotFloatingView = nil
     end
 end

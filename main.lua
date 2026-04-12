@@ -27,6 +27,11 @@ import "android.content.ClipboardManager"
 import "android.view.accessibility.AccessibilityNodeInfo"
 import "android.view.WindowManager"
 import "android.util.DisplayMetrics"
+import "android.graphics.Bitmap"
+import "java.io.File"
+import "java.io.FileOutputStream"
+import "android.provider.MediaStore"
+import "android.content.ContentValues"
 
 -- تحميل باقي الملفات (المقسّمة)
 require "settings"
@@ -38,6 +43,9 @@ require "menu"
 
 -- إظهار زر الرقم السري العائم
 showPinFloatingButton()
+
+-- إظهار زر التقاط الشاشة العائم
+showScreenshotFloatingButton()
 
 -- بدء تشغيل الإضافة بعرض القائمة الرئيسية
 showMainMenu()

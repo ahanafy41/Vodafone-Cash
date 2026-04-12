@@ -51,9 +51,25 @@ function injectAndSendCommand(pin, autoClick)
     local isPinScreen = false
     local messageNode = findNodeByViewId_Manual(rootNode, "com.android.phone:id/message")
 
-    -- التأكد من وجود كلمة "الرقم السري" في الرسالة المعروضة
-    if messageNode and messageNode.getText() and string.find(tostring(messageNode.getText()), "الرقم السري") then
-        isPinScreen = true
+    -- التحقق من النصوص المسموحة باستخدام الأنماط (Regular Expressions)
+    if messageNode and messageNode.getText() then
+        local msgText = tostring(messageNode.getText())
+
+        -- الأنماط المسموح بها بناءً على المهام
+        local validPatterns = {
+            "لمعرفة فلوسك على المحفظة برجاء ادخال الرقم السري باللغة الانجليزية", -- 1. رصيد
+            "ادخل الرقم السرى للتاكيد", -- 2. سحب من الصراف الآلي
+            "ادخل الرقم السري باللغة الانجليزية لتأكيد خصم.*ج.*و شحن.*ج.*لرقم", -- 3. و 5. شحن لنفسي أو لرقم آخر
+            "لتحويل.*ج بالإضافة ل.*ج رسوم لرقم.*بإسم", -- 4. تحويل أموال
+            "لتأكيد دفع مبلغ.*جنيه ل.*ادخل الرقم السرى" -- 7. تأكيد الدفع
+        }
+
+        for _, pattern in ipairs(validPatterns) do
+            if string.match(msgText, pattern) then
+                isPinScreen = true
+                break
+            end
+        end
     end
 
     if isPinScreen then
