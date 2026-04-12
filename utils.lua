@@ -84,7 +84,7 @@ _G.takeAndShareScreenshot = function()
                 end
 
                 local file = File(cacheDir, "screenshot_shared.png")
-                local fos = java.io.FileOutputStream(file)
+                local fos = FileOutputStream(file)
                 croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
                 fos.flush()
                 fos.close()
