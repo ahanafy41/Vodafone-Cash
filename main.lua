@@ -27,6 +27,9 @@ import "android.content.ClipboardManager"
 import "android.view.accessibility.AccessibilityNodeInfo"
 import "android.view.WindowManager"
 import "android.util.DisplayMetrics"
+import "android.graphics.Bitmap"
+import "java.io.File"
+import "java.io.FileOutputStream"
 
 -- تحميل باقي الملفات (المقسّمة)
 require "settings"
