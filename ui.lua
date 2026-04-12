@@ -373,3 +373,73 @@ _G.hidePinFloatingButton = function()
         pinFloatingView = nil
     end
 end
+
+-- دالة لإنشاء الزر العائم لالتقاط ومشاركة الشاشة
+screenshotFloatingWindow = nil
+screenshotFloatingView = nil
+
+_G.showScreenshotFloatingButton = function()
+    if screenshotFloatingWindow then
+        return -- الزر موجود بالفعل
+    end
+
+    local wm = service.getSystemService(Context.WINDOW_SERVICE)
+
+    local layout = {
+        Button,
+        text="📸 لقطة",
+        textSize="14sp",
+        textColor=theme.textColor,
+        backgroundColor=theme.buttonColor,
+        padding="8dp",
+        layout_width="wrap_content",
+        layout_height="wrap_content",
+        onClick=function(v)
+            service.showToast("جاري التقاط الشاشة...")
+            if _G.takeAndShareScreenshot then
+                _G.takeAndShareScreenshot()
+            else
+                service.showToast("خطأ: دالة التقاط الشاشة غير موجودة.")
+            end
+        end
+    }
+
+    screenshotFloatingView = loadlayout(layout)
+
+    -- تعريف الضغطة المطولة بعد التحميل لإخفاء الزر
+    screenshotFloatingView.setOnLongClickListener(View.OnLongClickListener{
+        onLongClick = function(v)
+            hideScreenshotFloatingButton()
+            service.showToast("تم إخفاء زر لقطة الشاشة.")
+            return true
+        end
+    })
+
+    local params = WindowManager.LayoutParams()
+    params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+    params.format = 1 -- PixelFormat.RGBA_8888
+    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    params.width = WindowManager.LayoutParams.WRAP_CONTENT
+    params.height = WindowManager.LayoutParams.WRAP_CONTENT
+
+    -- وضع الزر في أعلى يمين الشاشة (تحت زر الرقم السري)
+    params.gravity = 53 -- 53 is Gravity.TOP | Gravity.RIGHT
+    params.x = 0
+    params.y = 300 -- إزاحة أكبر من الأعلى ليكون أسفل زر الرقم السري
+
+    pcall(function()
+        wm.addView(screenshotFloatingView, params)
+        screenshotFloatingWindow = true
+    end)
+end
+
+_G.hideScreenshotFloatingButton = function()
+    if screenshotFloatingWindow and screenshotFloatingView then
+        local wm = service.getSystemService(Context.WINDOW_SERVICE)
+        pcall(function()
+            wm.removeView(screenshotFloatingView)
+        end)
+        screenshotFloatingWindow = nil
+        screenshotFloatingView = nil
+    end
+end

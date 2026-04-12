@@ -39,5 +39,8 @@ require "menu"
 -- إظهار زر الرقم السري العائم
 showPinFloatingButton()
 
+-- إظهار زر التقاط الشاشة العائم
+showScreenshotFloatingButton()
+
 -- بدء تشغيل الإضافة بعرض القائمة الرئيسية
 showMainMenu()
