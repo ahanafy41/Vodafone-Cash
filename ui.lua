@@ -269,10 +269,10 @@ function promptForInputs(config, onSubmit)
 end
 
 -- دالة لإنشاء الزر العائم لإدخال الرقم السري
-local pinFloatingWindow = nil
-local pinFloatingView = nil
+pinFloatingWindow = nil
+pinFloatingView = nil
 
-function showPinFloatingButton()
+_G.showPinFloatingButton = function()
     if pinFloatingWindow then
         return -- الزر موجود بالفعل
     end
@@ -359,7 +359,7 @@ function showPinFloatingButton()
     end)
 end
 
-function hidePinFloatingButton()
+_G.hidePinFloatingButton = function()
     if pinFloatingWindow and pinFloatingView then
         local wm = service.getSystemService(Context.WINDOW_SERVICE)
         pcall(function()
