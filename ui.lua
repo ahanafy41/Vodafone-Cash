@@ -331,15 +331,19 @@ _G.showPinFloatingButton = function()
                 end
                 rootNode.recycle()
             end
-        end,
-        onLongClick=function(v)
-            hidePinFloatingButton()
-            service.showToast("تم إخفاء زر الرقم السري.")
-            return true
         end
     }
 
     pinFloatingView = loadlayout(layout)
+
+    -- تعريف الضغطة المطولة بعد التحميل
+    pinFloatingView.setOnLongClickListener(View.OnLongClickListener{
+        onLongClick = function(v)
+            hidePinFloatingButton()
+            service.showToast("تم إخفاء زر الرقم السري.")
+            return true
+        end
+    })
 
     local params = WindowManager.LayoutParams()
     params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
