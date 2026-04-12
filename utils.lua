@@ -134,3 +134,4 @@ _G.takeAndShareScreenshot = function()
         service.getScreenShot(options)
     end)
 end
+-- End of file
