@@ -51,12 +51,26 @@ function pasteFromClipboard(targetEditText)
 end
 
 -- دالة للحصول على ارتفاع الشريط العلوي (Status Bar)
-local function getStatusBarHeight()
-    local resourceId = service.getResources().getIdentifier("status_bar_height", "dimen", "android")
-    if resourceId > 0 then
-        return service.getResources().getDimensionPixelSize(resourceId)
+local function getStatusBarHeight(screenHeight)
+    local height = 0
+    pcall(function()
+        local resourceId = service.getResources().getIdentifier("status_bar_height", "dimen", "android")
+        if resourceId > 0 then
+            height = service.getResources().getDimensionPixelSize(resourceId)
+        end
+    end)
+
+    -- لو مقدرش يجيب الارتفاع أو جاب قيمة صغيرة جدا، نستخدم نسبة مئوية (حوالي 6% من الشاشة)
+    if height == 0 or height < 30 then
+        height = math.floor(screenHeight * 0.06)
     end
-    return 0 -- افتراضي إذا لم يتم العثور عليه
+
+    -- لضمان قص جزء كافي من الشاشة يشمل الإشعارات والبطارية
+    if height < 80 then
+        height = 90
+    end
+
+    return height
 end
 
 -- دالة لالتقاط الشاشة وقص الشريط العلوي ومشاركتها
@@ -64,9 +78,9 @@ _G.takeAndShareScreenshot = function()
     local processBitmap = function(bmp)
         if bmp then
             local success, errorMsg = pcall(function()
-                local statusBarHeight = getStatusBarHeight()
                 local width = bmp.getWidth()
                 local height = bmp.getHeight()
+                local statusBarHeight = getStatusBarHeight(height)
 
                 -- التأكد من أن الارتفاع أكبر من الشريط العلوي
                 if height <= statusBarHeight then
