@@ -325,7 +325,7 @@ _G.showPinFloatingButton = function()
                     local arguments = Bundle()
                     arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin)
                     targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-                    service.showToast("تم إدخال الرقم السري.")
+                    -- تم إزالة رسالة التوست المزعجة
                 else
                     service.showToast("لم يتم العثور على حقل نصي لإدخال الرقم السري.")
                 end
@@ -340,7 +340,7 @@ _G.showPinFloatingButton = function()
     pinFloatingView.setOnLongClickListener(View.OnLongClickListener{
         onLongClick = function(v)
             hidePinFloatingButton()
-            service.showToast("تم إخفاء زر الرقم السري.")
+            -- تم إزالة رسالة التوست المزعجة
             return true
         end
     })
@@ -395,7 +395,7 @@ _G.showScreenshotFloatingButton = function()
         layout_width="wrap_content",
         layout_height="wrap_content",
         onClick=function(v)
-            service.showToast("جاري التقاط الشاشة...")
+            -- تم إزالة رسالة التوست المزعجة
             if _G.takeAndShareScreenshot then
                 _G.takeAndShareScreenshot()
             else
@@ -410,7 +410,7 @@ _G.showScreenshotFloatingButton = function()
     screenshotFloatingView.setOnLongClickListener(View.OnLongClickListener{
         onLongClick = function(v)
             hideScreenshotFloatingButton()
-            service.showToast("تم إخفاء زر لقطة الشاشة.")
+            -- تم إزالة رسالة التوست المزعجة
             return true
         end
     })
