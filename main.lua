@@ -34,6 +34,9 @@ import "android.provider.MediaStore"
 import "android.content.ContentValues"
 import "android.app.KeyguardManager"
 import "android.app.Activity"
+import "android.hardware.biometrics.BiometricPrompt"
+import "android.os.CancellationSignal"
+import "android.content.DialogInterface"
 
 -- تحميل باقي الملفات (المقسّمة)
 require "settings"
@@ -54,42 +57,45 @@ end
 if loadRequireAuth() then
     local keyguardManager = service.getSystemService(Context.KEYGUARD_SERVICE)
     if keyguardManager and keyguardManager.isKeyguardSecure() then
-        -- إنشاء الـ Intent لطلب قفل الشاشة
-        local intent = keyguardManager.createConfirmDeviceCredentialIntent("فتح إضافة فودافون كاش", "يرجى إثبات هويتك للمتابعة")
-        if intent then
-            -- تسجيل callback لاستقبال النتيجة من this.startActivityForResult
-            -- رمز الطلب (Request Code) يمكن أن يكون أي رقم، مثلاً 1001
-            local REQUEST_CODE_AUTH = 1001
+        -- محاولة استخدام BiometricPrompt (مدعوم في أندرويد 9 والأحدث)
+        local success, err = pcall(function()
+            local builder = BiometricPrompt.Builder(service)
+            builder.setTitle("إثبات الهوية")
+            builder.setDescription("يرجى إثبات هويتك لفتح إضافة فودافون كاش")
+            builder.setDeviceCredentialAllowed(true) -- السماح باستخدام النمط/الرقم السري كبديل للبصمة
 
-            -- حفظ onActivityResult الأصلي إن وجد
-            local old_onActivityResult = this.onActivityResult
+            local biometricPrompt = builder.build()
+            local cancellationSignal = CancellationSignal()
 
-            this.onActivityResult = function(requestCode, resultCode, data)
-                if requestCode == REQUEST_CODE_AUTH then
-                    if resultCode == Activity.RESULT_OK then
-                        -- نجاح المصادقة
-                        startPlugin()
-                    else
-                        -- فشل المصادقة أو إلغاؤها من المستخدم
-                        service.showToast("تم إلغاء فتح الإضافة أو فشلت المصادقة.")
+            -- إعداد الـ Callbacks للتعامل مع النتيجة
+            local authenticationCallback = BiometricPrompt.AuthenticationCallback{
+                onAuthenticationSucceeded = function(result)
+                    startPlugin()
+                end,
+                onAuthenticationError = function(errorCode, errString)
+                    -- رمز الخطأ 10 و 13 تعني أن المستخدم ألغى العملية
+                    if errorCode ~= 10 and errorCode ~= 13 then
+                        service.showToast("فشلت المصادقة: " .. tostring(errString))
                     end
-                    -- إرجاع onActivityResult إلى حالته الأصلية
-                    this.onActivityResult = old_onActivityResult
-                elseif old_onActivityResult then
-                    old_onActivityResult(requestCode, resultCode, data)
+                end,
+                onAuthenticationFailed = function()
+                    service.showToast("البصمة غير متطابقة.")
                 end
-            end
+            }
 
-            this.startActivityForResult(intent, REQUEST_CODE_AUTH)
-        else
-            -- في حال فشل إنشاء Intent
+            biometricPrompt.authenticate(cancellationSignal, service.getMainExecutor(), authenticationCallback)
+        end)
+
+        -- إذا فشل BiometricPrompt (مثلا نظام قديم)، نفتح الإضافة مباشرة
+        if not success then
+            service.showToast("عفواً، نظام هاتفك لا يدعم المصادقة المباشرة من الإضافة.")
             startPlugin()
         end
     else
-        -- إذا كان قفل الشاشة غير آمن حالياً (مثلاً المستخدم ألغى القفل من الإعدادات)
+        -- إذا كان قفل الشاشة غير آمن حالياً
         startPlugin()
     end
 else
-    -- إذا كان الإعداد غير مفعل، يتم التشغيل مباشرة
+    -- إذا كان الإعداد غير مفعل
     startPlugin()
 end
