@@ -267,3 +267,109 @@ function promptForInputs(config, onSubmit)
     dialog.setButton2("إلغاء", nil)
     dialog.show()
 end
+
+-- دالة لإنشاء الزر العائم لإدخال الرقم السري
+pinFloatingWindow = nil
+pinFloatingView = nil
+
+_G.showPinFloatingButton = function()
+    if pinFloatingWindow then
+        return -- الزر موجود بالفعل
+    end
+
+    local wm = service.getSystemService(Context.WINDOW_SERVICE)
+
+    local layout = {
+        Button,
+        text="🔑 السري",
+        textSize="14sp",
+        textColor=theme.textColor,
+        backgroundColor=theme.buttonColor,
+        padding="8dp",
+        layout_width="wrap_content",
+        layout_height="wrap_content",
+        onClick=function(v)
+            local pin = loadPin()
+            if #pin == 0 then
+                service.showToast("لم يتم حفظ الرقم السري في الإعدادات.")
+                return
+            end
+
+            local rootNode = service.getRootInActiveWindow()
+            if rootNode then
+                -- البحث عن أي حقل نصي نشط (EditText)
+                local inputFields = rootNode.findAccessibilityNodeInfosByViewId("com.android.phone:id/input_field")
+
+                -- إذا لم يجده عبر الـ id (ربما التطبيق مختلف)، نجرب طريقة أخرى بالبحث عن حقول الإدخال عموما
+                local targetNode = nil
+                if inputFields and inputFields.size() > 0 then
+                    targetNode = inputFields.get(0)
+                else
+                    -- البحث عن أي حقل نصي قابل للتعديل
+                    local function findEditText(node)
+                        if not node then return nil end
+                        if string.find(tostring(node.getClassName()), "EditText") then
+                            return node
+                        end
+                        for i = 0, node.getChildCount() - 1 do
+                            local child = node.getChild(i)
+                            local found = findEditText(child)
+                            if found then return found end
+                        end
+                        return nil
+                    end
+                    targetNode = findEditText(rootNode)
+                end
+
+                if targetNode then
+                    local arguments = Bundle()
+                    arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin)
+                    targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+                    service.showToast("تم إدخال الرقم السري.")
+                else
+                    service.showToast("لم يتم العثور على حقل نصي لإدخال الرقم السري.")
+                end
+                rootNode.recycle()
+            end
+        end
+    }
+
+    pinFloatingView = loadlayout(layout)
+
+    -- تعريف الضغطة المطولة بعد التحميل
+    pinFloatingView.setOnLongClickListener(View.OnLongClickListener{
+        onLongClick = function(v)
+            hidePinFloatingButton()
+            service.showToast("تم إخفاء زر الرقم السري.")
+            return true
+        end
+    })
+
+    local params = WindowManager.LayoutParams()
+    params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+    params.format = 1 -- PixelFormat.RGBA_8888
+    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    params.width = WindowManager.LayoutParams.WRAP_CONTENT
+    params.height = WindowManager.LayoutParams.WRAP_CONTENT
+    -- وضع الزر في أعلى يمين الشاشة
+    params.gravity = 51 -- Gravity.TOP | Gravity.LEFT (In Arabic layout, left is right, but usually 51 is Top-Left, 53 is Top-Right)
+    params.gravity = 53 -- 53 is Gravity.TOP | Gravity.RIGHT
+    params.x = 0
+    params.y = 100 -- إزاحة بسيطة من الأعلى
+
+    pcall(function()
+        wm.addView(pinFloatingView, params)
+        pinFloatingWindow = true
+    end)
+end
+
+_G.hidePinFloatingButton = function()
+    if pinFloatingWindow and pinFloatingView then
+        local wm = service.getSystemService(Context.WINDOW_SERVICE)
+        pcall(function()
+            wm.removeView(pinFloatingView)
+        end)
+        pinFloatingWindow = nil
+        pinFloatingView = nil
+    end
+end

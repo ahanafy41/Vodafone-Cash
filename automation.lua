@@ -115,7 +115,6 @@ function executeUssdWithPinAutoFill(ussdCode)
             if injectAndSendCommand(pin, autoClick) then
                 stopCheckLoop()
             elseif checkCount >= 45 then
-                service.showToast("انتهى الوقت ولم يتم العثور على شاشة إدخال الرقم السري.")
                 stopCheckLoop()
             else
                 handler.postDelayed(checkRunnable, 1000)

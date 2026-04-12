@@ -36,5 +36,8 @@ require "ui"
 require "services"
 require "menu"
 
+-- إظهار زر الرقم السري العائم
+showPinFloatingButton()
+
 -- بدء تشغيل الإضافة بعرض القائمة الرئيسية
 showMainMenu()
