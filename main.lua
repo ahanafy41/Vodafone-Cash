@@ -32,6 +32,8 @@ import "java.io.File"
 import "java.io.FileOutputStream"
 import "android.provider.MediaStore"
 import "android.content.ContentValues"
+import "android.app.KeyguardManager"
+import "android.app.Activity"
 
 -- تحميل باقي الملفات (المقسّمة)
 require "settings"
@@ -41,11 +43,53 @@ require "ui"
 require "services"
 require "menu"
 
--- إظهار زر الرقم السري العائم
-showPinFloatingButton()
+-- دالة لبدء تشغيل الإضافة (القائمة والأزرار العائمة)
+local function startPlugin()
+    showPinFloatingButton()
+    showScreenshotFloatingButton()
+    showMainMenu()
+end
 
--- إظهار زر التقاط الشاشة العائم
-showScreenshotFloatingButton()
+-- التحقق من إعداد المصادقة عند الفتح
+if loadRequireAuth() then
+    local keyguardManager = service.getSystemService(Context.KEYGUARD_SERVICE)
+    if keyguardManager and keyguardManager.isKeyguardSecure() then
+        -- إنشاء الـ Intent لطلب قفل الشاشة
+        local intent = keyguardManager.createConfirmDeviceCredentialIntent("فتح إضافة فودافون كاش", "يرجى إثبات هويتك للمتابعة")
+        if intent then
+            -- تسجيل callback لاستقبال النتيجة من this.startActivityForResult
+            -- رمز الطلب (Request Code) يمكن أن يكون أي رقم، مثلاً 1001
+            local REQUEST_CODE_AUTH = 1001
 
--- بدء تشغيل الإضافة بعرض القائمة الرئيسية
-showMainMenu()
+            -- حفظ onActivityResult الأصلي إن وجد
+            local old_onActivityResult = this.onActivityResult
+
+            this.onActivityResult = function(requestCode, resultCode, data)
+                if requestCode == REQUEST_CODE_AUTH then
+                    if resultCode == Activity.RESULT_OK then
+                        -- نجاح المصادقة
+                        startPlugin()
+                    else
+                        -- فشل المصادقة أو إلغاؤها من المستخدم
+                        service.showToast("تم إلغاء فتح الإضافة أو فشلت المصادقة.")
+                    end
+                    -- إرجاع onActivityResult إلى حالته الأصلية
+                    this.onActivityResult = old_onActivityResult
+                elseif old_onActivityResult then
+                    old_onActivityResult(requestCode, resultCode, data)
+                end
+            end
+
+            this.startActivityForResult(intent, REQUEST_CODE_AUTH)
+        else
+            -- في حال فشل إنشاء Intent
+            startPlugin()
+        end
+    else
+        -- إذا كان قفل الشاشة غير آمن حالياً (مثلاً المستخدم ألغى القفل من الإعدادات)
+        startPlugin()
+    end
+else
+    -- إذا كان الإعداد غير مفعل، يتم التشغيل مباشرة
+    startPlugin()
+end

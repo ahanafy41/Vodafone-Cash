@@ -6,9 +6,10 @@
 local PREFS_NAME = "VodaCashUltimatePrefs"
 local PIN_KEY = "user_pin"
 local AUTO_CLICK_KEY = "auto_click_send"
+local REQUIRE_AUTH_KEY = "require_auth_on_open"
 
 -- دالة لحفظ الرقم السري
-function savePin(pin)
+_G.savePin = function(pin)
     service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(PIN_KEY, pin)
@@ -16,13 +17,13 @@ function savePin(pin)
 end
 
 -- دالة لقراءة الرقم السري
-function loadPin()
+_G.loadPin = function()
     return service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getString(PIN_KEY, "")
 end
 
 -- دالة لحفظ إعداد النقر التلقائي
-function saveAutoClick(autoClick)
+_G.saveAutoClick = function(autoClick)
     service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putBoolean(AUTO_CLICK_KEY, autoClick)
@@ -30,7 +31,21 @@ function saveAutoClick(autoClick)
 end
 
 -- دالة لقراءة إعداد النقر التلقائي
-function loadAutoClick()
+_G.loadAutoClick = function()
     return service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getBoolean(AUTO_CLICK_KEY, true)
+end
+
+-- دالة لحفظ إعداد المصادقة عند الفتح
+_G.saveRequireAuth = function(requireAuth)
+    service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(REQUIRE_AUTH_KEY, requireAuth)
+        .commit()
+end
+
+-- دالة لقراءة إعداد المصادقة عند الفتح
+_G.loadRequireAuth = function()
+    return service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getBoolean(REQUIRE_AUTH_KEY, false)
 end

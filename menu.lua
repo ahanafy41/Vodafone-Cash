@@ -4,7 +4,7 @@
 -- ===================================================================
 
 -- دالة لإظهار قائمة الإعدادات
-function showSettingsMenu()
+_G.showSettingsMenu = function()
     local dialog = LuaDialog(this)
     dialog.setTitle("الإعدادات")
 
@@ -47,6 +47,23 @@ function showSettingsMenu()
                 textColor=theme.textColor,
                 layout_marginRight="8dp"
             }
+        },
+        {
+            LinearLayout,
+            orientation="horizontal",
+            layout_width="match_parent",
+            layout_marginTop="16dp",
+            gravity="center_vertical",
+            {
+                Switch,
+                id="require_auth_switch"
+            },
+            {
+                TextView,
+                text="طلب المصادقة عند الفتح (بصمة/نمط)",
+                textColor=theme.textColor,
+                layout_marginRight="8dp"
+            }
         }
     }
 
@@ -54,6 +71,7 @@ function showSettingsMenu()
 
     pin_field_settings.setText(loadPin())
     auto_click_switch.setChecked(loadAutoClick())
+    require_auth_switch.setChecked(loadRequireAuth())
 
     pin_field_settings.addTextChangedListener(TextWatcher{
         onTextChanged = function(s)
@@ -67,6 +85,25 @@ function showSettingsMenu()
         end
     })
 
+    require_auth_switch.setOnCheckedChangeListener(CompoundButton.OnCheckedChangeListener{
+        onCheckedChanged = function(buttonView, isChecked)
+            if isChecked then
+                import "android.app.KeyguardManager"
+                import "android.content.Context"
+                local keyguardManager = service.getSystemService(Context.KEYGUARD_SERVICE)
+                if keyguardManager and keyguardManager.isKeyguardSecure() then
+                    saveRequireAuth(true)
+                else
+                    service.showToast("عفواً، لا يوجد قفل شاشة مفعل في هاتفك. يرجى تفعيله من إعدادات الهاتف أولاً.")
+                    buttonView.setChecked(false)
+                    saveRequireAuth(false)
+                end
+            else
+                saveRequireAuth(false)
+            end
+        end
+    })
+
     dialog.setButton("عودة", function()
         dialog.dismiss()
         showMainMenu()
@@ -76,7 +113,7 @@ function showSettingsMenu()
 end
 
 -- دالة لإظهار القائمة الرئيسية
-function showMainMenu()
+_G.showMainMenu = function()
     local menuItems = {
         "التحقق من رصيد فودافون كاش",
         "السحب من الصراف الآلي",
