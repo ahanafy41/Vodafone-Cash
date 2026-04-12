@@ -443,3 +443,4 @@ _G.hideScreenshotFloatingButton = function()
         screenshotFloatingView = nil
     end
 end
+-- End of file

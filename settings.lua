@@ -49,3 +49,4 @@ _G.loadRequireAuth = function()
     return service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getBoolean(REQUIRE_AUTH_KEY, false)
 end
+-- End of file

@@ -201,3 +201,4 @@ _G.showMainMenu = function()
 
     dialog.show()
 end
+-- End of file

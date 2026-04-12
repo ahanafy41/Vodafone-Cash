@@ -140,3 +140,4 @@ function executeUssdWithPinAutoFill(ussdCode)
 
     handler.postDelayed(checkRunnable, 1500)
 end
+-- End of file

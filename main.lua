@@ -99,3 +99,4 @@ else
     -- إذا كان الإعداد غير مفعل
     startPlugin()
 end
+-- End of file
