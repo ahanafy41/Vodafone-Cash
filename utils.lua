@@ -77,48 +77,33 @@ _G.takeAndShareScreenshot = function()
                 -- قص الشريط العلوي
                 local croppedBmp = Bitmap.createBitmap(bmp, 0, statusBarHeight, width, height - statusBarHeight)
 
-                -- حفظ الصورة في ملف مؤقت
-                local cacheDir = service.getExternalCacheDir()
-                if not cacheDir then
-                    cacheDir = service.getCacheDir()
+                -- إنشاء مسار آمن للصورة في الـ MediaStore لتتم مشاركتها في كل إصدارات أندرويد
+                local contentValues = ContentValues()
+                contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, "screenshot_" .. os.time() .. ".png")
+                contentValues.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                -- استخدام المحتوى المناسب للصور
+                local resolver = service.getContentResolver()
+                local imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+
+                if imageUri then
+                    -- حفظ الصورة كـ OutputStream
+                    local fos = resolver.openOutputStream(imageUri)
+                    croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                    fos.flush()
+                    fos.close()
+
+                    -- إنشاء نافذة المشاركة (Share Intent)
+                    local shareIntent = Intent(Intent.ACTION_SEND)
+                    shareIntent.setType("image/png")
+                    shareIntent.putExtra(Intent.EXTRA_STREAM, imageUri)
+                    shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                    local chooserIntent = Intent.createChooser(shareIntent, "مشاركة لقطة الشاشة عبر:")
+                    chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    service.startActivity(chooserIntent)
+                else
+                    service.showToast("خطأ: لم يتمكن من إنشاء مسار آمن للصورة في الـ MediaStore.")
                 end
-
-                local file = File(cacheDir, "screenshot_shared.png")
-                local fos = FileOutputStream(file)
-                croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                fos.flush()
-                fos.close()
-
-                -- الحصول على مسار URI للملف
-                -- نستخدم FileProvider إذا كنا نستهدف API 24+، ولكن في بيئة AndroLua غالباً URI من الملف يكفي إذا كان بالـ Cache
-                local uri
-                local Build = import "android.os.Build"
-                if Build.VERSION.SDK_INT >= 24 then
-                    local FileProvider = import "android.support.v4.content.FileProvider"
-                    if not pcall(function()
-                        uri = FileProvider.getUriForFile(service, service.getPackageName() .. ".fileprovider", file)
-                    end) then
-                        local androidxFileProvider = import "androidx.core.content.FileProvider"
-                        pcall(function()
-                            uri = androidxFileProvider.getUriForFile(service, service.getPackageName() .. ".fileprovider", file)
-                        end)
-                    end
-                end
-
-                -- كحل بديل عام إذا فشل الـ FileProvider
-                if not uri then
-                    uri = Uri.fromFile(file)
-                end
-
-                -- إنشاء نافذة المشاركة (Share Intent)
-                local shareIntent = Intent(Intent.ACTION_SEND)
-                shareIntent.setType("image/png")
-                shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
-                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-                local chooserIntent = Intent.createChooser(shareIntent, "مشاركة لقطة الشاشة عبر:")
-                chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                service.startActivity(chooserIntent)
 
                 -- تحرير الذاكرة
                 pcall(croppedBmp.recycle, croppedBmp)

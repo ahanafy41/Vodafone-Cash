@@ -30,6 +30,8 @@ import "android.util.DisplayMetrics"
 import "android.graphics.Bitmap"
 import "java.io.File"
 import "java.io.FileOutputStream"
+import "android.provider.MediaStore"
+import "android.content.ContentValues"
 
 -- تحميل باقي الملفات (المقسّمة)
 require "settings"
