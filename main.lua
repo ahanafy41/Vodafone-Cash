@@ -34,7 +34,7 @@ import "android.provider.MediaStore"
 import "android.content.ContentValues"
 import "android.app.KeyguardManager"
 import "android.app.Activity"
-import "android.hardware.biometrics.BiometricPrompt"
+import "android.hardware.fingerprint.FingerprintManager"
 import "android.os.CancellationSignal"
 import "android.content.DialogInterface"
 
@@ -53,48 +53,121 @@ local function startPlugin()
     showMainMenu()
 end
 
--- التحقق من إعداد المصادقة عند الفتح
-if loadRequireAuth() then
-    local keyguardManager = service.getSystemService(Context.KEYGUARD_SERVICE)
-    if keyguardManager and keyguardManager.isKeyguardSecure() then
-        -- محاولة استخدام BiometricPrompt (مدعوم في أندرويد 9 والأحدث)
+-- دالة لإظهار شاشة المصادقة المخصصة للإضافة (بصمة + رقم سري)
+local function showCustomAuthDialog()
+    local dialog = LuaDialog(service)
+    dialog.setTitle("إثبات الهوية")
+
+    local layout = {
+        LinearLayout,
+        orientation="vertical",
+        backgroundColor=theme.bgColor,
+        padding="16dp",
+        gravity="center_horizontal",
+        {
+            TextView,
+            text="يرجى استخدام البصمة أو إدخال الرقم السري الخاص بالمحفظة لفتح الإضافة:",
+            textColor=theme.textColor,
+            textSize="16sp",
+            gravity="right",
+            layout_marginBottom="16dp"
+        },
+        {
+            EditText,
+            id="auth_pin_field",
+            hint="الرقم السري",
+            textColor=theme.textColor,
+            hintTextColor=theme.hintColor,
+            inputType=InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+            layout_width="match_parent",
+            gravity="center",
+            layout_marginBottom="16dp"
+        },
+        {
+            TextView,
+            id="auth_status_text",
+            text="في انتظار البصمة...",
+            textColor="#009688", -- Teal color for normal status
+            textSize="14sp",
+            gravity="center"
+        }
+    }
+
+    dialog.setView(loadlayout(layout))
+
+    local cancellationSignal = CancellationSignal()
+
+    dialog.setButton("تأكيد", function()
+        local enteredPin = auth_pin_field.getText().toString()
+        local savedPin = loadPin()
+        if savedPin == "" then
+            service.showToast("لم يتم تعيين رقم سري في الإعدادات بعد، تم الفتح.")
+            cancellationSignal.cancel()
+            startPlugin()
+        elseif enteredPin == savedPin then
+            cancellationSignal.cancel()
+            startPlugin()
+        else
+            service.showToast("الرقم السري غير صحيح!")
+            cancellationSignal.cancel() -- Cancel previous fingerprint listener before opening a new dialog
+            -- Re-open dialog to allow another try since setButton auto-dismisses
+            showCustomAuthDialog()
+        end
+    end)
+
+    dialog.setButton2("إلغاء", function()
+        cancellationSignal.cancel()
+        dialog.dismiss()
+    end)
+
+    -- Prevent dialog from closing when touching outside to force authentication
+    dialog.setCancelable(false)
+    dialog.show()
+
+    -- إعداد البصمة
+    local fingerprintManager = service.getSystemService(Context.FINGERPRINT_SERVICE)
+
+    if fingerprintManager and fingerprintManager.isHardwareDetected() and fingerprintManager.hasEnrolledFingerprints() then
         local success, err = pcall(function()
-            local builder = BiometricPrompt.Builder(service)
-            builder.setTitle("إثبات الهوية")
-            builder.setDescription("يرجى إثبات هويتك لفتح إضافة فودافون كاش")
-            builder.setDeviceCredentialAllowed(true) -- السماح باستخدام النمط/الرقم السري كبديل للبصمة
-
-            local biometricPrompt = builder.build()
-            local cancellationSignal = CancellationSignal()
-
-            -- إعداد الـ Callbacks للتعامل مع النتيجة
-            local authenticationCallback = BiometricPrompt.AuthenticationCallback{
-                onAuthenticationSucceeded = function(result)
-                    startPlugin()
-                end,
+            local callback = FingerprintManager.AuthenticationCallback{
                 onAuthenticationError = function(errorCode, errString)
-                    -- رمز الخطأ 10 و 13 تعني أن المستخدم ألغى العملية
-                    if errorCode ~= 10 and errorCode ~= 13 then
-                        service.showToast("فشلت المصادقة: " .. tostring(errString))
+                    -- Ignore cancellation error
+                    if errorCode ~= 5 then
+                        auth_status_text.setText("خطأ: " .. tostring(errString))
+                        auth_status_text.setTextColor(Color.RED)
                     end
                 end,
+                onAuthenticationHelp = function(helpCode, helpString)
+                    auth_status_text.setText(tostring(helpString))
+                    auth_status_text.setTextColor(Color.parseColor("#FF9800")) -- Orange
+                end,
+                onAuthenticationSucceeded = function(result)
+                    auth_status_text.setText("تمت المصادقة بنجاح!")
+                    auth_status_text.setTextColor(Color.parseColor("#4CAF50")) -- Green
+                    dialog.dismiss()
+                    startPlugin()
+                end,
                 onAuthenticationFailed = function()
-                    service.showToast("البصمة غير متطابقة.")
+                    auth_status_text.setText("البصمة غير متطابقة، حاول مرة أخرى.")
+                    auth_status_text.setTextColor(Color.RED)
                 end
             }
-
-            biometricPrompt.authenticate(cancellationSignal, service.getMainExecutor(), authenticationCallback)
+            fingerprintManager.authenticate(nil, cancellationSignal, 0, callback, nil)
         end)
 
-        -- إذا فشل BiometricPrompt (مثلا نظام قديم)، نفتح الإضافة مباشرة
         if not success then
-            service.showToast("عفواً، نظام هاتفك لا يدعم المصادقة المباشرة من الإضافة.")
-            startPlugin()
+            auth_status_text.setText("مستشعر البصمة غير متاح حالياً.")
+            auth_status_text.setTextColor(Color.RED)
         end
     else
-        -- إذا كان قفل الشاشة غير آمن حالياً
-        startPlugin()
+        auth_status_text.setText("لا يوجد بصمة مسجلة في الهاتف.")
+        auth_status_text.setTextColor(Color.RED)
     end
+end
+
+-- التحقق من إعداد المصادقة عند الفتح
+if loadRequireAuth() then
+    showCustomAuthDialog()
 else
     -- إذا كان الإعداد غير مفعل
     startPlugin()
